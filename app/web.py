@@ -8,15 +8,16 @@ from .sa6 import SA6Error
 from .service import Busy
 
 
-def spectrum_chart(points):
+def spectrum_chart(points, levels=None, *, width=700):
     if len(points) < 2:
         return None
 
     start, stop = points[0][0], points[-1][0]
-    levels = [level for _, level in points]
+    if levels is None:
+        levels = [level for _, level in points]
     low = min(levels)
     high = max(low + 1, max(levels))
-    left, right, top, bottom = 65, 680, 15, 220
+    left, right, top, bottom = 65, width - 20, 15, 220
 
     def x(hz):
         return left + (hz - start) / max(1, stop - start) * (right - left)
@@ -25,6 +26,8 @@ def spectrum_chart(points):
         return bottom - (db - low) / (high - low) * (bottom - top)
 
     return {
+        "width": width,
+        "right": right,
         "trace": " ".join(f"{x(hz):.1f},{y(db):.1f}" for hz, db in points),
         "horizontal": [(y(db), f"{db:.0f} дБм") for db in (low, (low + high) / 2, high)],
         "vertical": [(x(hz), f"{hz / 1e6:.2f} МГц") for hz in (start, (start + stop) / 2, stop)],
@@ -34,7 +37,7 @@ def spectrum_chart(points):
 def create_app(service):
     app = Flask(__name__, static_folder=None, template_folder=".")
     form_token = token_urlsafe(24)
-    views = {"overview": "Обзор 100–2000 МГц", "1": "Канал 1", "2": "Канал 2", "3": "Канал 3"}
+    views = {"overview": "Обзор 100–2000 МГц", "all": "Все три канала", "1": "Канал 1", "2": "Канал 2", "3": "Канал 3"}
 
     @app.after_request
     def prevent_cached_status(response):
@@ -46,15 +49,38 @@ def create_app(service):
     def stylesheet():
         return send_from_directory(Path(__file__).resolve().parent, "style.css")
 
+    @app.get("/refresh.js")
+    def refresh_script():
+        return send_from_directory(Path(__file__).resolve().parent, "refresh.js")
+
     @app.get("/")
     def index():
         view = request.args.get("view", "overview")
         if view not in views:
             view = "overview"
-        data = service.overview if view == "overview" else service.spectrum().get(int(view))
+        status = service.status()
+        data, channel_charts = {}, []
+        if view == "overview":
+            data = service.overview or {}
+        else:
+            spectra = service.spectrum()
+            if view == "all":
+                # Для всех окон используем один диапазон уровней, чтобы пики можно было сравнить.
+                levels = [level for spectrum in spectra.values() for _, level in spectrum["points"]]
+                for channel in status["channels"]:
+                    spectrum = spectra.get(channel["relay"], {})
+                    channel_charts.append({
+                        "nominal_mhz": channel["nominal_mhz"], "time": spectrum.get("time"),
+                        "chart": spectrum_chart(spectrum.get("points", []), levels, width=425),
+                        "stale": (channel["measurement"] or {}).get("status") == "error",
+                    })
+            else:
+                data = spectra.get(int(view), {})
         return render_template(
-            "index.html", status=service.status(), views=views, view=view, token=form_token,
-            chart=spectrum_chart((data or {}).get("points", [])), events=service.storage.events(50),
+            "index.html", status=status, views=views, view=view, token=form_token,
+            chart=spectrum_chart(data.get("points", [])), events=service.storage.events(50),
+            spectrum_time=data.get("time"), spectrum_stale=view != "overview" and bool(status["sa6"]["error"]),
+            channel_charts=channel_charts,
             error=request.args.get("error", ""),
         )
 

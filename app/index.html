@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="{{ 12 if error else 5 }}; url={{ url_for('index', view=view) }}">
   <title>Радиомонитор</title>
   <link rel="stylesheet" href="{{ url_for('stylesheet') }}">
+  <script src="{{ url_for('refresh_script') }}" defer></script>
 </head>
 <body>
   {% set calibrating = status.calibration and status.calibration.status == "running" %}
   <header>
     <h1>Радиомонитор</h1>
-    <div class="badges">
-      <span class="badge">Orange Pi · {{ status.time[11:19] }}</span>
+    <div class="badges" id="device-status" data-live>
+      <span class="badge ok" id="pi-connection">Orange Pi · на связи · {{ status.time[11:19] }}</span>
       <span class="badge {{ 'ok' if status.rodos.ready else 'bad' }}">
         RODOS · {{ 'на связи' if status.rodos.ready else 'нет связи' }}
       </span>
@@ -34,6 +34,20 @@
     <button type="submit" form="commands" name="command" value="{{ value }}"{% if disabled %} disabled{% endif %}>{{ text }}</button>
   {% endmacro %}
 
+  {% macro spectrum_plot(chart, label) %}
+    <svg class="spectrum-chart" viewBox="0 0 {{ chart.width }} 250" role="img" aria-label="{{ label }}">
+      {% for y, label in chart.horizontal %}
+      <line class="grid" x1="65" y1="{{ y }}" x2="{{ chart.right }}" y2="{{ y }}" />
+      <text class="axis" x="4" y="{{ y + 5 }}">{{ label }}</text>
+      {% endfor %}
+      {% for x, label in chart.vertical %}
+      <line class="grid" x1="{{ x }}" y1="15" x2="{{ x }}" y2="220" />
+      <text class="axis" x="{{ x }}" y="242" text-anchor="{{ 'start' if loop.first else 'end' if loop.last else 'middle' }}">{{ label }}</text>
+      {% endfor %}
+      <polyline class="trace" points="{{ chart.trace }}" />
+    </svg>
+  {% endmacro %}
+
   <main>
     {% if error %}<p role="alert" class="bad">{{ error }}</p>{% endif %}
 
@@ -47,29 +61,31 @@
         {% for channel in status.channels %}
         <article class="channel">
           <b class="channel-title">Реле {{ channel.relay }} · {{ channel.nominal_mhz }} МГц</b>
-          <div>Реле:
-            {% if channel.on is sameas true %}<span class="warn">включено</span>
-            {% elif channel.on is sameas false %}выключено
-            {% else %}<span class="bad">неизвестно (нет связи)</span>{% endif %}
+          <div id="channel-status-{{ channel.relay }}" data-live>
+            <div>Реле:
+              {% if channel.on is sameas true %}<span class="warn">включено</span>
+              {% elif channel.on is sameas false %}выключено
+              {% else %}<span class="bad">неизвестно (нет связи)</span>{% endif %}
+            </div>
+            <div>Сигнал:
+              {% set measurement = channel.measurement %}
+              {% if not measurement %}<span class="muted">{{ 'ожидание измерения' if status.preset else 'требуется калибровка' }}</span>
+              {% elif measurement.status == "detected" %}
+                <span class="ok">обнаружен, {{ "%.3f"|format(measurement.peak_hz / 1000000) }} МГц, {{ measurement.level_dbm }} дБм</span>
+              {% elif measurement.status == "absent" %}не обнаружен (фон {{ measurement.background_dbm }} дБм)
+              {% else %}<span class="bad">ошибка измерения</span>{% endif %}
+            </div>
+            {% if channel.calibration %}
+            <div class="muted">Калибровка: {{ "%.3f"|format(channel.calibration.center_hz / 1000000) }} МГц</div>
+            {% endif %}
+            {% if measurement and measurement.sweep_s is defined %}
+            <div class="muted">
+              Замер {{ "%.2f"|format(measurement.sweep_s) }} с
+              {% if measurement.cycle_s is not none %} · Круг {{ "%.2f"|format(measurement.cycle_s) }} с{% endif %}
+              · Удержание {{ "%.2f"|format(measurement.hold_s) }} с
+            </div>
+            {% endif %}
           </div>
-          <div>Сигнал:
-            {% set measurement = channel.measurement %}
-            {% if not measurement %}<span class="muted">{{ 'ожидание измерения' if status.preset else 'требуется калибровка' }}</span>
-            {% elif measurement.status == "detected" %}
-              <span class="ok">обнаружен, {{ "%.3f"|format(measurement.peak_hz / 1000000) }} МГц, {{ measurement.level_dbm }} дБм</span>
-            {% elif measurement.status == "absent" %}не обнаружен (фон {{ measurement.background_dbm }} дБм)
-            {% else %}<span class="bad">ошибка измерения</span>{% endif %}
-          </div>
-          {% if channel.calibration %}
-          <div class="muted">Калибровка: {{ "%.3f"|format(channel.calibration.center_hz / 1000000) }} МГц</div>
-          {% endif %}
-          {% if measurement and measurement.sweep_s is defined %}
-          <div class="muted">
-            Замер {{ "%.2f"|format(measurement.sweep_s) }} с
-            {% if measurement.cycle_s is not none %} · Круг {{ "%.2f"|format(measurement.cycle_s) }} с{% endif %}
-            · Удержание {{ "%.2f"|format(measurement.hold_s) }} с
-          </div>
-          {% endif %}
           <div class="row">
             {{ button("on-" ~ channel.relay, "Включить", calibrating or not status.rodos.ready) }}
             {{ button("off-" ~ channel.relay, "Выключить", calibrating) }}
@@ -86,19 +102,21 @@
         {{ button("cancel", "Отменить", not calibrating) }}
         {{ button("reset", "Сбросить пресет", calibrating or not status.preset) }}
       </div>
-      <progress id="calBar" max="1" value="{{ status.calibration.progress if status.calibration else 0 }}" aria-label="Ход калибровки"></progress>
-      <div class="muted">{{ status.calibration.phase if status.calibration else "Калибровка не запускалась" }}</div>
-      {% if calibrating and status.calibration.scan_eta is defined and status.calibration.scan_eta is not none %}
-      <div class="muted">До конца текущего обзора примерно {{ "%.0f"|format(status.calibration.scan_eta) }} с</div>
-      {% endif %}
-      {% if status.calibration and status.calibration.scan_s is defined %}
-      <div class="muted">Последний полный обзор {{ "%.1f"|format(status.calibration.scan_s) }} с</div>
-      {% endif %}
-      <div id="preset" class="muted">
-        {% if status.preset %}
-          Пресет от {{ status.preset.created_at }} · Шаг {{ status.preset.scan.step_hz / 1000 }} кГц ·
-          Окно ±{{ status.preset.window.span_hz / 1000000 }} МГц · Удержание от {{ status.preset.detection.hold_s }} с
-        {% else %}Пресета нет{% endif %}
+      <div id="calibration-status" data-live>
+        <progress id="calBar" max="1" value="{{ status.calibration.progress if status.calibration else 0 }}" aria-label="Ход калибровки"></progress>
+        <div class="muted">{{ status.calibration.phase if status.calibration else "Калибровка не запускалась" }}</div>
+        {% if calibrating and status.calibration.scan_eta is defined and status.calibration.scan_eta is not none %}
+        <div class="muted">До конца текущего обзора примерно {{ "%.0f"|format(status.calibration.scan_eta) }} с</div>
+        {% endif %}
+        {% if status.calibration and status.calibration.scan_s is defined %}
+        <div class="muted">Последний полный обзор {{ "%.1f"|format(status.calibration.scan_s) }} с</div>
+        {% endif %}
+        <div id="preset" class="muted">
+          {% if status.preset %}
+            Пресет от {{ status.preset.created_at }} · Шаг {{ status.preset.scan.step_hz / 1000 }} кГц ·
+            Окно ±{{ status.preset.window.span_hz / 1000000 }} МГц · Удержание от {{ status.preset.detection.hold_s }} с
+          {% else %}Пресета нет{% endif %}
+        </div>
       </div>
     </section>
 
@@ -114,30 +132,41 @@
           <button type="submit">Показать</button>
         </form>
       </div>
-      {% if chart %}
-      <svg class="spectrum-chart" viewBox="0 0 700 250" role="img" aria-label="График спектра">
-        {% for y, label in chart.horizontal %}
-        <line class="grid" x1="65" y1="{{ y }}" x2="680" y2="{{ y }}" />
-        <text class="axis" x="4" y="{{ y + 5 }}">{{ label }}</text>
-        {% endfor %}
-        {% for x, label in chart.vertical %}
-        <line class="grid" x1="{{ x }}" y1="15" x2="{{ x }}" y2="220" />
-        <text class="axis" x="{{ x }}" y="242" text-anchor="{{ 'start' if loop.first else 'end' if loop.last else 'middle' }}">{{ label }}</text>
-        {% endfor %}
-        <polyline class="trace" points="{{ chart.trace }}" />
-      </svg>
-      {% elif view != 'overview' and not status.preset %}
-      <p class="muted">Замеры по каналам начнутся после успешной калибровки. <a href="{{ url_for('index', view='overview') }}">Открыть широкий обзор</a></p>
-      {% elif view == 'overview' %}
-      <p class="muted">График появится после полного обзора при включённых реле.</p>
-      {% else %}
-      <p class="muted">Для выбранного диапазона пока нет данных.</p>
-      {% endif %}
+      <div id="spectrum-data" data-live>
+        {% if view == 'all' and status.preset %}
+        <div class="spectrum-grid">
+          {% for item in channel_charts %}
+          <div>
+            <h3>{{ item.nominal_mhz }} МГц</h3>
+            {% if item.chart %}
+            {% if item.time %}<div class="muted">Последний замер · {{ item.time[11:19] }}</div>{% endif %}
+            {% if item.stale %}<div class="bad">Ошибка SA6, показан последний успешный замер</div>{% endif %}
+            {{ spectrum_plot(item.chart, 'Спектр ' ~ item.nominal_mhz ~ ' МГц') }}
+            {% else %}
+            <p class="muted">{{ 'Ошибка измерения' if item.stale else 'Ожидание замера' }}</p>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% elif chart %}
+        {% if spectrum_time %}
+        <div class="muted">{{ 'Обзор калибровки' if view == 'overview' else 'Последний замер' }} · {{ spectrum_time[11:19] }}</div>
+        {% endif %}
+        {% if spectrum_stale %}<div class="bad">Ошибка SA6, показан последний успешный замер</div>{% endif %}
+        {{ spectrum_plot(chart, 'График спектра') }}
+        {% elif view != 'overview' and not status.preset %}
+        <p class="muted">Замеры по каналам начнутся после успешной калибровки. <a href="{{ url_for('index', view='overview') }}">Открыть широкий обзор</a></p>
+        {% elif view == 'overview' %}
+        <p class="muted">График появится после полного обзора при включённых реле.</p>
+        {% else %}
+        <p class="muted">Для выбранного диапазона пока нет данных.</p>
+        {% endif %}
+      </div>
     </section>
 
     <section>
       <h2>Журнал событий</h2>
-      <ul id="journal">
+      <ul id="journal" data-live>
         {% for event in events %}
         <li>
           <time class="muted" datetime="{{ event.time }}">{{ event.time[:19]|replace("T", " ") }}</time>

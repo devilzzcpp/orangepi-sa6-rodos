@@ -42,7 +42,7 @@ section + section {
   gap: 8px;
 }
 
-.channel > div {
+.channel > div, .channel [data-live] > div {
   margin-top: 4px;
 }
 
@@ -78,6 +78,17 @@ button, select {
   fill: none;
   stroke: Highlight;
   stroke-width: 2;
+}
+
+.spectrum-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 12px;
+}
+
+.spectrum-grid h3 {
+  margin: 0;
+  font-size: 1rem;
 }
 
 #journal {
