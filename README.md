@@ -12,7 +12,7 @@
 
 ```bash
 apt update && apt install -y git
-git clone '<https://github.com/devilzzcpp/orangepi-sa6-rodos.git>' /opt/orangepi-sa6-rodos
+git clone 'https://github.com/devilzzcpp/orangepi-sa6-rodos.git' /opt/orangepi-sa6-rodos
 ```
 
 **Через архив** — в PowerShell из папки проекта, с адресом своей Pi:
