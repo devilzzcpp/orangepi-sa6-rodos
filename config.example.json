@@ -1,0 +1,12 @@
+{
+  "sa6_port": "/dev/serial/by-id/usb-Arinst_SSA-Universal_ADC_FS_00000000029A-if00",
+  "rodos": {
+    "base_url": "http://192.168.1.20",
+    "username": "admin",
+    "password": "admin",
+    "timeout": 1.0
+  },
+  "data_dir": "/var/lib/orange-sa6-rodos",
+  "web_host": "0.0.0.0",
+  "web_port": 8080
+}

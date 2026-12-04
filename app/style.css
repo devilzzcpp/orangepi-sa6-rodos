@@ -1,0 +1,89 @@
+body {
+  color-scheme: light dark;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 16px;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+
+header, .row, .badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+header, .spectrum-header {
+  justify-content: space-between;
+}
+
+h1, h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+header, h2, .channel-controls {
+  margin-bottom: 12px;
+}
+
+section, .channel {
+  padding: 12px;
+  border: 1px solid GrayText;
+  border-radius: 6px;
+}
+
+section + section {
+  margin-top: 12px;
+}
+
+.channels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+}
+
+.channel > div {
+  margin-top: 4px;
+}
+
+button, select {
+  max-width: 100%;
+  padding: 4px 8px;
+  font: inherit;
+}
+
+.muted { color: GrayText; }
+.ok { color: #17613b; }
+.bad { color: #a22625; }
+.warn { color: #815000; }
+
+@media (prefers-color-scheme: dark) {
+  .ok { color: #82d6a5; }
+  .bad { color: #ffabaa; }
+  .warn { color: #efc783; }
+}
+
+#calBar, .spectrum-chart {
+  display: block;
+  width: 100%;
+}
+
+#calBar {
+  margin: 8px 0;
+}
+
+.spectrum-chart .grid { stroke: GrayText; }
+.spectrum-chart .axis { fill: currentColor; }
+.spectrum-chart .trace {
+  fill: none;
+  stroke: Highlight;
+  stroke-width: 2;
+}
+
+#journal {
+  max-height: 300px;
+  margin: 0;
+  padding-left: 20px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}

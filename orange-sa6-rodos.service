@@ -1,0 +1,19 @@
+[Unit]
+Description=Мониторинг спектра SA6 и управление реле RODOS
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=rf-monitor
+Group=rf-monitor
+SupplementaryGroups=dialout
+WorkingDirectory=/opt/orangepi-sa6-rodos
+ExecStart=/opt/orangepi-sa6-rodos/.venv/bin/python /opt/orangepi-sa6-rodos/main.py
+StateDirectory=orange-sa6-rodos
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=on-failure
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
