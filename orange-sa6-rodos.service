@@ -5,8 +5,8 @@ After=network-online.target
 
 [Service]
 Type=simple
-User=rf-monitor
-Group=rf-monitor
+User=orange-sa6-rodos
+Group=orange-sa6-rodos
 SupplementaryGroups=dialout
 WorkingDirectory=/opt/orangepi-sa6-rodos
 ExecStart=/opt/orangepi-sa6-rodos/.venv/bin/python /opt/orangepi-sa6-rodos/main.py
